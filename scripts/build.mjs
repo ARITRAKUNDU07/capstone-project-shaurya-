@@ -43,15 +43,28 @@ function normalizeUrl(raw) {
   return trimmed;
 }
 
-const rawDbUrl = (
-  process.env.DATABASE_URL ||
-  process.env.NETLIFY_DATABASE_URL ||
-  process.env.NETLIFY_DB_URL ||
-  ""
-).trim();
-const dbUrl = rawDbUrl ? normalizeUrl(rawDbUrl) : "";
-
 const isCiOrNetlify = Boolean(process.env.NETLIFY || process.env.VERCEL || process.env.RENDER || process.env.CI);
+
+const candidates = [
+  process.env.DATABASE_URL,
+  process.env.POSTGRES_URL,
+  process.env.POSTGRES_PRISMA_URL,
+  process.env.NETLIFY_DATABASE_URL,
+  process.env.NETLIFY_DB_URL,
+]
+  .filter((v) => typeof v === "string" && v.trim().length > 0)
+  .map(normalizeUrl);
+
+const dbUrl =
+  (isCiOrNetlify
+    ? candidates.find(
+        (u) =>
+          /^postgres(ql)?:\/\//i.test(u) &&
+          !/@db\.[a-z0-9-]+\.supabase\.co(?::\d+)?\//i.test(u) &&
+          !/@(127\.0\.0\.1|localhost)(:|\/)/i.test(u),
+      ) ?? candidates[0]
+    : candidates[0]) ?? "";
+
 const isLocalhostDb = /@(127\.0\.0\.1|localhost)(:|\/)/i.test(dbUrl);
 const isIpv6DirectSupabase = /@db\.[a-z0-9-]+\.supabase\.co(?::\d+)?\//i.test(dbUrl);
 const hasValidPgScheme = /^postgres(ql)?:\/\//i.test(dbUrl);

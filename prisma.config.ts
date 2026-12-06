@@ -25,15 +25,27 @@ function normalizeUrl(raw: string): string {
   return trimmed;
 }
 
-const rawUrl =
-  process.env.DATABASE_URL ||
-  process.env.NETLIFY_DATABASE_URL ||
-  process.env.NETLIFY_DB_URL;
+const candidates = [
+  process.env.DATABASE_URL,
+  process.env.POSTGRES_URL,
+  process.env.POSTGRES_PRISMA_URL,
+  process.env.NETLIFY_DATABASE_URL,
+  process.env.NETLIFY_DB_URL,
+]
+  .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+  .map(normalizeUrl);
 
-const databaseUrl =
-  rawUrl && rawUrl.trim().length > 0
-    ? normalizeUrl(rawUrl)
-    : "postgresql://placeholder:placeholder@localhost:5432/placeholder";
+const isCloud = Boolean(process.env.NETLIFY || process.env.VERCEL || process.env.RENDER || process.env.CI);
+const preferred = isCloud
+  ? candidates.find(
+      (u) =>
+        /^postgres(ql)?:\/\//i.test(u) &&
+        !/@db\.[a-z0-9-]+\.supabase\.co(?::\d+)?\//i.test(u) &&
+        !/@(127\.0\.0\.1|localhost)(:|\/)/i.test(u),
+    ) ?? candidates[0]
+  : candidates[0];
+
+const databaseUrl = preferred ?? "postgresql://placeholder:placeholder@localhost:5432/placeholder";
 
 export default defineConfig({
   schema: "prisma/schema.prisma",

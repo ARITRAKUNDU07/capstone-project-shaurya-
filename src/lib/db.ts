@@ -35,14 +35,33 @@ export function normalizeDatabaseUrl(raw: string): string {
 }
 
 /**
- * Resolves the PostgreSQL connection string from `DATABASE_URL` or Netlify's managed DB variables.
+ * Resolves the PostgreSQL connection string from `DATABASE_URL`, Vercel Storage / Supabase
+ * integration variables (`POSTGRES_URL`, `POSTGRES_PRISMA_URL`), or Netlify DB variables.
+ * If `DATABASE_URL` is set to an IPv6-only Supabase direct host (`db.<ref>.supabase.co`)
+ * while Vercel's pooler URL (`POSTGRES_URL` / `POSTGRES_PRISMA_URL`) is present, prefer the pooler URL.
  */
 export function resolveDatabaseUrl(): string | undefined {
-  const raw =
-    process.env.DATABASE_URL ||
-    process.env.NETLIFY_DATABASE_URL ||
-    process.env.NETLIFY_DB_URL;
-  return raw && raw.trim().length > 0 ? normalizeDatabaseUrl(raw) : undefined;
+  const candidates = [
+    process.env.DATABASE_URL,
+    process.env.POSTGRES_URL,
+    process.env.POSTGRES_PRISMA_URL,
+    process.env.NETLIFY_DATABASE_URL,
+    process.env.NETLIFY_DB_URL,
+  ]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .map(normalizeDatabaseUrl);
+
+  if (candidates.length === 0) return undefined;
+
+  const isCloudRuntime = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL || process.env.RENDER);
+  if (isCloudRuntime) {
+    const ipv4Ready = candidates.find(
+      (u) => /^postgres(ql)?:\/\//i.test(u) && !/@db\.[a-z0-9-]+\.supabase\.co(?::\d+)?\//i.test(u) && !/@(127\.0\.0\.1|localhost)(:|\/)/i.test(u),
+    );
+    if (ipv4Ready) return ipv4Ready;
+  }
+
+  return candidates[0];
 }
 
 export type DbSetupIssue =
