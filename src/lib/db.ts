@@ -8,7 +8,11 @@ import { HttpError } from "@/lib/http-error";
  * `SELF_SIGNED_CERT_IN_CHAIN` failures on managed connection poolers.
  */
 export function normalizeDatabaseUrl(raw: string): string {
-  const trimmed = raw.trim();
+  // Strip accidental surrounding quotes or `psql` prefix when pasted into hosting env var forms.
+  let trimmed = raw.trim().replace(/^psql\s+/i, "").trim();
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
   try {
     const parsed = new URL(trimmed);
     const host = parsed.hostname.toLowerCase();
@@ -59,7 +63,16 @@ export function diagnoseDatabaseIssue(err?: unknown): DbSetupIssue | null {
       code: "DB_URL_MISSING",
       title: "DATABASE_URL is not configured in this deployment",
       detail:
-        "Add your Supabase Session Pooler connection string as DATABASE_URL and a 32+ character JWT_SECRET in Netlify → Site configuration → Environment variables, then trigger a new deploy.",
+        "Add your Supabase Session Pooler connection string (starting with postgresql://) as DATABASE_URL and a 32+ character JWT_SECRET in your hosting Environment Variables, then redeploy.",
+    };
+  }
+
+  if (!/^postgres(ql)?:\/\//i.test(url)) {
+    return {
+      code: "DB_UNREACHABLE",
+      title: "DATABASE_URL must start with postgresql:// (not https://)",
+      detail:
+        "It looks like an HTTP/Supabase project URL was pasted instead of the PostgreSQL connection string. Open Supabase → Connect → Connection String → Method: Session pooler, and copy the postgresql://postgres.<ref>:PASSWORD@aws-0-<region>.pooler.supabase.com:5432/postgres URI.",
     };
   }
 

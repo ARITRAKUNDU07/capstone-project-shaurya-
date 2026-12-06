@@ -2,8 +2,12 @@ import "dotenv/config";
 import { defineConfig } from "prisma/config";
 
 function normalizeUrl(raw: string): string {
+  let trimmed = raw.trim().replace(/^psql\s+/i, "").trim();
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
   try {
-    const parsed = new URL(raw.trim());
+    const parsed = new URL(trimmed);
     const host = parsed.hostname.toLowerCase();
     if (host !== "localhost" && host !== "127.0.0.1" && host !== "::1") {
       if (!parsed.searchParams.get("sslmode") && /\.(supabase\.co|supabase\.com|neon\.tech|aivencloud\.com|railway\.app|render\.com)$/i.test(host)) {
@@ -18,7 +22,7 @@ function normalizeUrl(raw: string): string {
   } catch {
     // ignore malformed URL here
   }
-  return raw.trim();
+  return trimmed;
 }
 
 const rawUrl =

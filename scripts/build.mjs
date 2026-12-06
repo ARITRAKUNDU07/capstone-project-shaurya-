@@ -20,8 +20,12 @@ function run(cmd, envOverride) {
 }
 
 function normalizeUrl(raw) {
+  let trimmed = raw.trim().replace(/^psql\s+/i, "").trim();
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
   try {
-    const parsed = new URL(raw.trim());
+    const parsed = new URL(trimmed);
     const host = parsed.hostname.toLowerCase();
     if (host !== "localhost" && host !== "127.0.0.1" && host !== "::1") {
       if (!parsed.searchParams.get("sslmode") && /\.(supabase\.co|supabase\.com|neon\.tech|aivencloud\.com|railway\.app|render\.com)$/i.test(host)) {
@@ -36,7 +40,7 @@ function normalizeUrl(raw) {
   } catch {
     // ignore
   }
-  return raw.trim();
+  return trimmed;
 }
 
 const rawDbUrl = (
@@ -47,16 +51,24 @@ const rawDbUrl = (
 ).trim();
 const dbUrl = rawDbUrl ? normalizeUrl(rawDbUrl) : "";
 
-const isCiOrNetlify = Boolean(process.env.NETLIFY || process.env.CI);
+const isCiOrNetlify = Boolean(process.env.NETLIFY || process.env.VERCEL || process.env.RENDER || process.env.CI);
 const isLocalhostDb = /@(127\.0\.0\.1|localhost)(:|\/)/i.test(dbUrl);
 const isIpv6DirectSupabase = /@db\.[a-z0-9-]+\.supabase\.co(?::\d+)?\//i.test(dbUrl);
+const hasValidPgScheme = /^postgres(ql)?:\/\//i.test(dbUrl);
 
 // 1. Always generate Prisma client
 run("npx prisma generate");
 
-// 2. Auto-migrate & seed once on Netlify/CI when a remote database URL is configured
+// 2. Auto-migrate & seed once on CI when a remote PostgreSQL URL is configured
 if (isCiOrNetlify) {
-  if (isIpv6DirectSupabase) {
+  if (dbUrl && !hasValidPgScheme) {
+    console.error(
+      "[build] ERROR: DATABASE_URL does not start with postgresql:// or postgres://. " +
+        "Make sure you pasted the PostgreSQL Connection String from Supabase (Connect -> Connection String -> Session pooler), " +
+        "NOT the https://*.supabase.co Project URL and without surrounding quotes.",
+    );
+    process.exit(1);
+  } else if (isIpv6DirectSupabase) {
     console.warn(
       "[build] WARNING: DATABASE_URL uses Supabase's IPv6-only Direct host (db.<ref>.supabase.co), which Netlify cannot reach over IPv4. Switch DATABASE_URL in Netlify to Supabase's Session Pooler (.pooler.supabase.com:5432) and redeploy!",
     );
