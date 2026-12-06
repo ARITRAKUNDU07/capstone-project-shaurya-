@@ -19,12 +19,33 @@ function run(cmd, envOverride) {
   }
 }
 
-const dbUrl = (
+function normalizeUrl(raw) {
+  try {
+    const parsed = new URL(raw.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "localhost" && host !== "127.0.0.1" && host !== "::1") {
+      if (!parsed.searchParams.get("sslmode") && /\.(supabase\.co|supabase\.com|neon\.tech|aivencloud\.com|railway\.app|render\.com)$/i.test(host)) {
+        parsed.searchParams.set("sslmode", "require");
+      }
+      const ssl = parsed.searchParams.get("sslmode");
+      if ((ssl === "require" || ssl === "prefer") && !parsed.searchParams.has("uselibpqcompat")) {
+        parsed.searchParams.set("uselibpqcompat", "true");
+      }
+      return parsed.toString();
+    }
+  } catch {
+    // ignore
+  }
+  return raw.trim();
+}
+
+const rawDbUrl = (
   process.env.DATABASE_URL ||
   process.env.NETLIFY_DATABASE_URL ||
   process.env.NETLIFY_DB_URL ||
   ""
 ).trim();
+const dbUrl = rawDbUrl ? normalizeUrl(rawDbUrl) : "";
 
 const isCiOrNetlify = Boolean(process.env.NETLIFY || process.env.CI);
 const isLocalhostDb = /@(127\.0\.0\.1|localhost)(:|\/)/i.test(dbUrl);
@@ -35,8 +56,16 @@ run("npx prisma generate");
 // 2. Auto-migrate & seed once on Netlify/CI when a remote database URL is configured
 if (isCiOrNetlify) {
   if (dbUrl && !isLocalhostDb) {
+    // On Supabase Supavisor (`*.pooler.supabase.com:6543` transaction mode), Prisma migrations
+    // require session mode (`:5432`) on the same pooler host unless DIRECT_URL is provided.
+    let migrationUrl = process.env.DIRECT_URL ? normalizeUrl(process.env.DIRECT_URL) : dbUrl;
+    if (!process.env.DIRECT_URL && /\.pooler\.supabase\.com:6543\b/i.test(migrationUrl)) {
+      migrationUrl = migrationUrl.replace(/\.pooler\.supabase\.com:6543\b/i, ".pooler.supabase.com:5432");
+      migrationUrl = migrationUrl.replace(/([?&])pgbouncer=true(&|$)/i, "$1").replace(/[?&]$/, "");
+    }
+
     console.log("[build] Remote DATABASE_URL detected on CI — applying Prisma migrations...");
-    run("npx prisma migrate deploy", { DATABASE_URL: dbUrl });
+    run("npx prisma migrate deploy", { DATABASE_URL: migrationUrl });
 
     // Seed demo catalogue/admin if database has 0 categories
     const checkSeed = spawnSync(
@@ -44,12 +73,12 @@ if (isCiOrNetlify) {
       {
         stdio: "inherit",
         shell: true,
-        env: { ...process.env, DATABASE_URL: dbUrl },
+        env: { ...process.env, DATABASE_URL: migrationUrl },
       },
     );
     if (checkSeed.status === 10) {
       console.log("[build] Empty database detected — seeding initial categories, products, and demo accounts...");
-      run("npx tsx prisma/seed.ts", { DATABASE_URL: dbUrl });
+      run("npx tsx prisma/seed.ts", { DATABASE_URL: migrationUrl });
     }
   } else {
     console.warn(

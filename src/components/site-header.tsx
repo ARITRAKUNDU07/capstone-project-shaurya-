@@ -5,8 +5,14 @@ import { LogoutButton } from "@/components/auth/logout-button";
 import { buttonClasses } from "@/components/ui/button";
 
 export async function SiteHeader() {
-  const user = await getCurrentUser();
-  const cartCount = user ? await getCartBadgeCount(user.id) : 0;
+  let user = null;
+  let cartCount = 0;
+  try {
+    user = await getCurrentUser();
+    cartCount = user ? await getCartBadgeCount(user.id) : 0;
+  } catch {
+    // Gracefully degrade to guest header if the database or JWT_SECRET is not configured yet.
+  }
 
   const navLink = "inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-semibold text-ink hover:bg-brand-soft";
 

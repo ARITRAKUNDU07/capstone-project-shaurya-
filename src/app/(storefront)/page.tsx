@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { catalogueQuerySchema } from "@/lib/validation/catalogue";
+import { diagnoseDatabaseIssue } from "@/lib/db";
 import { listActiveCategories, listCatalogueProducts } from "@/lib/data/catalogue";
 import { CatalogueFilters } from "@/components/catalogue/catalogue-filters";
 import { ProductCard } from "@/components/catalogue/product-card";
@@ -46,10 +47,43 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     ? parsed.data
     : catalogueQuerySchema.parse({ category: raw.category, sort: raw.sort });
 
-  const [categories, result] = await Promise.all([
-    listActiveCategories(),
-    listCatalogueProducts(effectiveQuery),
-  ]);
+  let categories;
+  let result;
+  try {
+    [categories, result] = await Promise.all([
+      listActiveCategories(),
+      listCatalogueProducts(effectiveQuery),
+    ]);
+  } catch (err) {
+    const dbIssue = diagnoseDatabaseIssue(err);
+    if (dbIssue) {
+      return (
+        <main className="mx-auto max-w-2xl px-4 py-16 sm:px-6">
+          <section className="rounded-3xl border border-warn/40 bg-card p-6 shadow-sm sm:p-8">
+            <p className="inline-block rounded-full bg-warn-soft px-3 py-1 text-xs font-bold uppercase tracking-widest text-warn">
+              Deployment setup required · {dbIssue.code}
+            </p>
+            <h1 className="mt-4 font-display text-2xl font-bold sm:text-3xl">{dbIssue.title}</h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted">{dbIssue.detail}</p>
+            <ol className="mt-5 list-decimal space-y-2 pl-5 text-sm text-ink">
+              <li>
+                Create a free cloud PostgreSQL database on <strong>Neon</strong> (<code>neon.tech</code>) or{" "}
+                <strong>Supabase</strong> (<code>supabase.com</code>) and copy its connection URI.
+              </li>
+              <li>
+                In <strong>Netlify → Site configuration → Environment variables</strong>, set{" "}
+                <code>DATABASE_URL</code> (your cloud Postgres URI) and <code>JWT_SECRET</code> (32+ random characters).
+              </li>
+              <li>
+                Click <strong>Deploys → Trigger deploy → Deploy site</strong> so Netlify injects the variables, applies Prisma migrations, and seeds the 20 demo products.
+              </li>
+            </ol>
+          </section>
+        </main>
+      );
+    }
+    throw err;
+  }
 
   const totalAllProducts = categories.reduce((sum, c) => sum + c._count.products, 0);
   const activeCategory = categories.find((c) => c.slug === effectiveQuery.category);
