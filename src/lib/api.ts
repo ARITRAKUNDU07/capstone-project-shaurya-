@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z, type ZodType } from "zod";
 import { HttpError, type FieldErrors } from "@/lib/http-error";
+import { diagnoseDatabaseIssue } from "@/lib/db";
 
 /** Success envelope: `{ data }`. */
 export function ok<T>(data: T, init?: ResponseInit): NextResponse {
@@ -31,6 +32,10 @@ export function handleError(err: unknown): NextResponse {
     return errorResponse(422, "VALIDATION_FAILED", "Please fix the highlighted fields.", {
       fieldErrors: z.flattenError(err).fieldErrors as FieldErrors,
     });
+  }
+  const dbIssue = diagnoseDatabaseIssue(err);
+  if (dbIssue) {
+    return errorResponse(503, dbIssue.code, `${dbIssue.title}. ${dbIssue.detail}`);
   }
   // Unexpected: log server-side only. Never leak internals (or request bodies) to the client.
   console.error("[api] unhandled error:", err instanceof Error ? `${err.name}: ${err.message}` : "unknown");

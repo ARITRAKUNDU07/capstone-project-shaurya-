@@ -49,13 +49,18 @@ const dbUrl = rawDbUrl ? normalizeUrl(rawDbUrl) : "";
 
 const isCiOrNetlify = Boolean(process.env.NETLIFY || process.env.CI);
 const isLocalhostDb = /@(127\.0\.0\.1|localhost)(:|\/)/i.test(dbUrl);
+const isIpv6DirectSupabase = /@db\.[a-z0-9-]+\.supabase\.co(?::\d+)?\//i.test(dbUrl);
 
 // 1. Always generate Prisma client
 run("npx prisma generate");
 
 // 2. Auto-migrate & seed once on Netlify/CI when a remote database URL is configured
 if (isCiOrNetlify) {
-  if (dbUrl && !isLocalhostDb) {
+  if (isIpv6DirectSupabase) {
+    console.warn(
+      "[build] WARNING: DATABASE_URL uses Supabase's IPv6-only Direct host (db.<ref>.supabase.co), which Netlify cannot reach over IPv4. Switch DATABASE_URL in Netlify to Supabase's Session Pooler (.pooler.supabase.com:5432) and redeploy!",
+    );
+  } else if (dbUrl && !isLocalhostDb) {
     // On Supabase Supavisor (`*.pooler.supabase.com:6543` transaction mode), Prisma migrations
     // require session mode (`:5432`) on the same pooler host unless DIRECT_URL is provided.
     let migrationUrl = process.env.DIRECT_URL ? normalizeUrl(process.env.DIRECT_URL) : dbUrl;

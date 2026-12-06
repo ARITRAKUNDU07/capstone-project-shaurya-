@@ -1,4 +1,5 @@
 import { SignJWT, jwtVerify, errors } from "jose";
+import { HttpError } from "@/lib/http-error";
 
 /**
  * Pure JWT helpers (no database, no Next APIs) so they can also run inside proxy.ts.
@@ -14,7 +15,11 @@ const AUDIENCE = "shaurya-store-web";
 function getSecret(): Uint8Array {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 32) {
-    throw new Error("JWT_SECRET must be set to at least 32 characters");
+    throw new HttpError(
+      503,
+      "JWT_SECRET_MISSING",
+      "JWT_SECRET must be set to at least 32 characters in Environment Variables (and redeployed).",
+    );
   }
   return new TextEncoder().encode(secret);
 }

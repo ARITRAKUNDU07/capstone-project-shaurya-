@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { parseJson, route } from "@/lib/api";
-import { hashPassword, verifyPassword } from "@/lib/password";
+import { verifyPassword } from "@/lib/password";
 import { loginSchema } from "@/lib/validation/auth";
 import { clearRateLimit, enforceRateLimit, getClientIp, LIMITS } from "@/lib/rate-limit";
 import { HttpError } from "@/lib/http-error";
 import { signSessionToken } from "@/lib/auth/token";
 import { setSessionCookie } from "@/lib/auth/cookie";
 
-// A real bcrypt hash computed once, compared against when the email is unknown so that response
-// time does not reveal whether an account exists.
-let dummyHash: Promise<string> | undefined;
-const getDummyHash = () => (dummyHash ??= hashPassword("not-a-real-password-0"));
+// Precomputed cost-12 bcrypt hash compared against when an email is unknown so response timing
+// does not reveal whether an account exists—without spending extra cold-start CPU generating it.
+const DUMMY_BCRYPT_HASH = "$2b$12$3lLwIn9FDkQnOwZozPvQrOs7J2p4uxhuAa8cSMByrarx27PM4CszC";
 
 const INVALID = () => new HttpError(401, "INVALID_CREDENTIALS", "Invalid email or password");
 
@@ -29,7 +28,7 @@ export const POST = route(async (req) => {
     select: { id: true, name: true, email: true, role: true, passwordHash: true },
   });
 
-  const valid = await verifyPassword(password, user?.passwordHash ?? (await getDummyHash()));
+  const valid = await verifyPassword(password, user?.passwordHash ?? DUMMY_BCRYPT_HASH);
   if (!user || !valid) throw INVALID();
 
   clearRateLimit(accountKey);
