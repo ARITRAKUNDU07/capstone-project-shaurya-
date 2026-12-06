@@ -56,6 +56,13 @@ npm run build
 npm start
 ```
 
+### 6. Deploying to Netlify
+1. Provision a hosted PostgreSQL database (for example [Neon](https://neon.tech) or [Supabase](https://supabase.com) free tier).
+2. In your **Netlify Site dashboard → Site configuration → Environment variables**, add:
+   - `DATABASE_URL`: your cloud PostgreSQL connection string (do **not** use `127.0.0.1`, which only exists on your laptop)
+   - `JWT_SECRET`: a random string of at least 32 characters (`node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`)
+3. Push to GitHub (or trigger a redeploy). `scripts/build.mjs` (`npm run build`) automatically runs `prisma generate`, applies migrations (`prisma migrate deploy`), seeds the initial categories/products/demo accounts if the database is empty, and runs `next build`. Notice `src/lib/db.ts` initialises `PrismaClient` lazily via a `Proxy`, so `next build` also succeeds even before `DATABASE_URL` is set.
+
 ---
 
 ## Demo Login Credentials
